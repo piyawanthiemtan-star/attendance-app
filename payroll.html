@@ -243,29 +243,42 @@ table.ps tr.net-row td{background:var(--teal);color:#fff;font-weight:800;font-si
     <input class="modal-input" id="ms-other-desc" placeholder="เช่น ค่าน้ำมัน" style="display:none">
     <div style="height:1px;background:var(--border);margin:14px 0"></div>
     <label class="modal-label">รายการหัก (บาท/เดือน) — หักรอบสิ้นเดือน</label>
+    <!-- ประเภทการหัก: เลือกจากรายการหรือพิมพ์เอง [Owner สั่ง 6 ต.ค. 2569: 5 ช่อง + ประกันงาน 1/4–4/4] -->
+    <datalist id="deduct-types">
+      <option value="ประกันงาน 1/4"></option>
+      <option value="ประกันงาน 2/4"></option>
+      <option value="ประกันงาน 3/4"></option>
+      <option value="ประกันงาน 4/4"></option>
+      <option value="ประกันสังคม"></option>
+      <option value="เบิกจ่ายล่วงหน้า"></option>
+      <option value="เงินกู้ / เงินยืม"></option>
+      <option value="ค่าชุดฟอร์ม"></option>
+      <option value="ค่าเสียหาย / สินค้าชำรุด"></option>
+      <option value="กองทุนสำรองเลี้ยงชีพ"></option>
+      <option value="เงินค้ำประกัน"></option>
+      <option value="ค่าที่พัก / น้ำ-ไฟ"></option>
+      <option value="ค่าปรับมาสาย / ขาดงาน"></option>
+      <option value="อื่นๆ"></option>
+    </datalist>
     <div style="display:flex;gap:8px;margin-bottom:8px">
-      <select class="modal-input" id="ms-deduct-desc" style="flex:1.5;margin:0">
-        <option value="">— เลือกประเภทหัก 1 —</option>
-        <option>ประกันสังคม</option>
-        <option>เบิกจ่ายล่วงหน้า</option>
-        <option>เงินกู้ / เงินยืม</option>
-        <option>ค่าชุดฟอร์ม</option>
-        <option>ค่าเสียหาย / สินค้าชำรุด</option>
-        <option>กองทุนสำรองเลี้ยงชีพ</option>
-        <option>เงินค้ำประกัน</option>
-        <option>ค่าที่พัก / น้ำ-ไฟ</option>
-        <option>ค่าปรับมาสาย / ขาดงาน</option>
-        <option>อื่นๆ</option>
-      </select>
+      <input class="modal-input" id="ms-deduct-desc" list="deduct-types" placeholder="ประเภทหัก 1 — เลือกหรือพิมพ์" style="flex:1.5;margin:0">
       <input type="number" class="modal-input" id="ms-deduct" placeholder="0" min="0" style="flex:1;margin:0">
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
-      <input class="modal-input" id="ms-deduct2-desc" placeholder="รายการหัก 2 (อื่นๆ)" style="flex:1.5;margin:0">
+      <input class="modal-input" id="ms-deduct2-desc" list="deduct-types" placeholder="ประเภทหัก 2 — เลือกหรือพิมพ์" style="flex:1.5;margin:0">
       <input type="number" class="modal-input" id="ms-deduct2" placeholder="0" min="0" style="flex:1;margin:0">
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px">
-      <input class="modal-input" id="ms-deduct3-desc" placeholder="รายการหัก 3 (อื่นๆ)" style="flex:1.5;margin:0">
+      <input class="modal-input" id="ms-deduct3-desc" list="deduct-types" placeholder="ประเภทหัก 3 — เลือกหรือพิมพ์" style="flex:1.5;margin:0">
       <input type="number" class="modal-input" id="ms-deduct3" placeholder="0" min="0" style="flex:1;margin:0">
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <input class="modal-input" id="ms-deduct4-desc" list="deduct-types" placeholder="ประเภทหัก 4 — เลือกหรือพิมพ์" style="flex:1.5;margin:0">
+      <input type="number" class="modal-input" id="ms-deduct4" placeholder="0" min="0" style="flex:1;margin:0">
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <input class="modal-input" id="ms-deduct5-desc" list="deduct-types" placeholder="ประเภทหัก 5 — เลือกหรือพิมพ์" style="flex:1.5;margin:0">
+      <input type="number" class="modal-input" id="ms-deduct5" placeholder="0" min="0" style="flex:1;margin:0">
     </div>
     <label class="modal-label">หมายเหตุ</label>
     <input class="modal-input" id="ms-note" placeholder="(ถ้ามี)">
@@ -361,6 +374,14 @@ function goPayrollHome(){
 // พนักงานที่อยู่ในรอบเงินเดือน: ไม่ถูกตั้งยกเว้น และไม่ใช่ลาออก
 // [Owner เคาะ 30 ก.ย. 2569] กดลาออกแล้ว = ไม่ดึงเข้าเงินเดือนเลย (เบิกล่วงหน้า/สิ้นเดือน) — Owner/HR เคลียร์ค่าจ้างค้างนอกระบบเอง
 // ประวัติรอบเก่ายังหาชื่อได้ (ค้นด้วย allEmps.find ไม่ผ่านตัวกรองนี้)
+// รายการหัก 5 ช่องจากตั้งค่าเงินเดือน → [[ชื่อ, ยอด], ...] [Owner สั่ง 6 ต.ค. 2569]
+function deductList(cfg){
+  return [['',''],['2','2'],['3','3'],['4','4'],['5','5']].map(([k,n],i)=>[cfg?.['other_deduct'+k+'_desc']||('รายการหัก '+(i+1)),Number(cfg?.['other_deduct'+k]||0)]);
+}
+function deductSum(cfg){ return deductList(cfg).reduce((s,[,v])=>s+v,0); }
+// เรียงพนักงานตามเลขนำหน้าชื่อ 1, 2, 3 … 20 (ไม่ใช่ตัวอักษร 1, 11, 12 …) · ไม่มีเลข = ท้ายสุด [Owner สั่ง 6 ต.ค.]
+function empNo(name){ const mm=String(name||'').match(/^\s*(\d+)/); return mm?parseInt(mm[1],10):999999; }
+function byEmpNo(a,b){ return empNo(a.name)-empNo(b.name)||String(a.name||'').localeCompare(String(b.name||''),'th'); }
 function inPayroll(e){return !!e&&e.payroll_eligible!==false&&e.status!=='resigned';}
 function employeeEligibleForPeriod(employee,start,end){
   if(employee.start_date&&employee.start_date>end)return false;
@@ -469,7 +490,7 @@ async function loadMainData(){
   ]);
   const loadError=employeeResult.error||salaryResult.error||runResult.error||patternResult.error||swapResult.error||paymentResult.error;
   if(loadError){alert('โหลดข้อมูล Payroll ไม่สำเร็จ: '+loadError.message);return;}
-  allEmps=employeeResult.data||[];
+  allEmps=(employeeResult.data||[]).slice().sort(byEmpNo);
   salaryConfigs=salaryResult.data||[];
   payrollRuns=runResult.data||[];
   allWorkPatterns=patternResult.data||[];
@@ -542,9 +563,9 @@ async function loadSummary(){
     const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
     const advancePaid=(advItems||[]).filter(it=>it.employee_id===emp.id).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
     const otherItems=[['ค่าตำแหน่ง',posPay],['สวัสดิการใบขับขี่',licensePay],['ค่าคอมมิชชั่น',comm],[cfg?.other_desc||'เงินเพิ่มอื่น',otherPay]];
-    const deductItems=[[cfg?.other_deduct_desc||'รายการหัก 1',cfg?.other_deduct||0],[cfg?.other_deduct2_desc||'รายการหัก 2',cfg?.other_deduct2||0],[cfg?.other_deduct3_desc||'รายการหัก 3',cfg?.other_deduct3||0],['เงินเบิกล่วงหน้า',advancePaid]];
+    const deductItems=deductList(cfg).concat([['เงินเบิกล่วงหน้า',advancePaid]]);
     const otherSum=posPay+licensePay+comm+otherPay;
-    const totalDeduct=(cfg?.other_deduct||0)+(cfg?.other_deduct2||0)+(cfg?.other_deduct3||0)+advancePaid;
+    const totalDeduct=deductSum(cfg)+advancePaid;
     const gross=proratedBase+otherSum+otPay;
     const net=gross-totalDeduct;
     if(isOwner){totalBase+=proratedBase;totalOther+=otherSum;totalGross+=gross;totalNet+=net;totalDed+=totalDeduct;totalOT+=otPay;}
@@ -669,11 +690,9 @@ async function showPayslip(empId,ym){
   const comm=cfg?.commission_type==='fixed'?prorate(cfg?.commission_value):0;
   const otherPay=prorate(cfg?.other_pay);
   const otherDesc=cfg?.other_desc||'เงินเพิ่มอื่นๆ';
-  const d1=cfg?.other_deduct||0, d1n=cfg?.other_deduct_desc||'รายการหัก 1';
-  const d2=cfg?.other_deduct2||0, d2n=cfg?.other_deduct2_desc||'รายการหัก 2';
-  const d3=cfg?.other_deduct3||0, d3n=cfg?.other_deduct3_desc||'รายการหัก 3';
+  const dl=deductList(cfg);
   const advancePaid=(advItems||[]).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
-  const totalDeduct=d1+d2+d3+advancePaid;
+  const totalDeduct=deductSum(cfg)+advancePaid;
   const otMins=(otAtts||[]).reduce((s,a)=>s+(a.ot_minutes||0),0);
   const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
   const gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
@@ -693,9 +712,7 @@ async function showPayslip(empId,ym){
       ${otPay?`<tr><td>ค่า OT (${(otMins/60).toFixed(1)} ชม.)</td><td>฿${fmt(otPay)}</td></tr>`:''}
       <tr class="total-row"><td>รวมรายรับ</td><td>฿${fmt(gross)}</td></tr>
       <tr class="section"><td colspan="2">รายหัก</td></tr>
-      ${d1?`<tr><td>${d1n}</td><td>(฿${fmt(d1)})</td></tr>`:''}
-      ${d2?`<tr><td>${d2n}</td><td>(฿${fmt(d2)})</td></tr>`:''}
-      ${d3?`<tr><td>${d3n}</td><td>(฿${fmt(d3)})</td></tr>`:''}
+      ${dl.filter(([,v])=>v).map(([n,v])=>`<tr><td>${n}</td><td>(฿${fmt(v)})</td></tr>`).join('')}
       ${advancePaid?`<tr><td>หักเงินเบิกล่วงหน้า (รอบ 15)</td><td>(฿${fmt(advancePaid)})</td></tr>`:''}
       <tr class="total-row"><td>รวมรายหัก</td><td>(฿${fmt(totalDeduct)})</td></tr>
       <tr class="net-row"><td>💵 รับสุทธิ</td><td>฿${fmt(net)}</td></tr>
@@ -740,10 +757,8 @@ async function printAllPayslips(){
     const otMins=(otAtts||[]).filter(a=>a.employee_id===emp.id).reduce((s,a)=>s+(a.ot_minutes||0),0);
     const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
     const advancePaid=(advItems||[]).filter(it=>it.employee_id===emp.id).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
-    const d1=cfg?.other_deduct||0,d1n=cfg?.other_deduct_desc||'รายการหัก 1';
-    const d2=cfg?.other_deduct2||0,d2n=cfg?.other_deduct2_desc||'รายการหัก 2';
-    const d3=cfg?.other_deduct3||0,d3n=cfg?.other_deduct3_desc||'รายการหัก 3';
-    const totalDeduct=d1+d2+d3+advancePaid;
+    const dl=deductList(cfg);
+    const totalDeduct=deductSum(cfg)+advancePaid;
     const gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
     const net=gross-totalDeduct;
     return `<div class="sheet">
@@ -757,7 +772,7 @@ async function printAllPayslips(){
         ${row(`ค่า OT (${(otMins/60).toFixed(1)} ชม.)`,otPay)}
         <tr class="tot"><td>รวมรายรับ</td><td style="text-align:right">฿${f(gross)}</td></tr>
         <tr class="sec"><td colspan="2">รายหัก</td></tr>
-        ${row(d1n,d1,true)}${row(d2n,d2,true)}${row(d3n,d3,true)}${row('หักเงินเบิกล่วงหน้า (รอบ 15)',advancePaid,true)}
+        ${dl.map(([n,v])=>row(n,v,true)).join('')}${row('หักเงินเบิกล่วงหน้า (รอบ 15)',advancePaid,true)}
         ${totalDeduct?`<tr class="tot"><td>รวมรายหัก</td><td style="text-align:right;color:#c00">(฿${f(totalDeduct)})</td></tr>`:''}
         <tr class="net"><td>รับสุทธิ</td><td style="text-align:right">฿${f(net)}</td></tr>
       </table>
@@ -844,7 +859,7 @@ async function showRunDetail(runId){
   const rows=[...items].sort((a,b)=>{
     const nameA=allEmps.find(e=>e.id===a.employee_id)?.name||'';
     const nameB=allEmps.find(e=>e.id===b.employee_id)?.name||'';
-    return nameA.localeCompare(nameB,'th');
+    return byEmpNo({name:nameA},{name:nameB});
   }).map((it,i)=>{
     const emp=allEmps.find(e=>e.id===it.employee_id);
     const name=emp?emp.name:'(ไม่พบพนักงาน)';
@@ -1127,7 +1142,7 @@ async function calcAndSaveItems(run,employees=null){
     const comm=cfg?.commission_type==='fixed'?prorateMonthly(cfg?.commission_value):0;
     const otherPay=prorateMonthly(cfg?.other_pay);
     // รายการหักทั้งหมด (กรอกเอง) — หักเฉพาะรอบ final
-    const manualDeduct=run.run_type==='final'?((cfg?.other_deduct||0)+(cfg?.other_deduct2||0)+(cfg?.other_deduct3||0)):0;
+    const manualDeduct=run.run_type==='final'?deductSum(cfg):0;
     const otMins=run.run_type==='final'
       ?(otAtts||[]).filter(a=>a.employee_id===emp.id).reduce((s,a)=>s+(a.ot_minutes||0),0)
       :0;
@@ -1257,6 +1272,10 @@ function openSalaryModal(empId){
   document.getElementById('ms-deduct2-desc').value=cfg?.other_deduct2_desc||'';
   document.getElementById('ms-deduct3').value=cfg?.other_deduct3||'';
   document.getElementById('ms-deduct3-desc').value=cfg?.other_deduct3_desc||'';
+  document.getElementById('ms-deduct4').value=cfg?.other_deduct4||'';
+  document.getElementById('ms-deduct4-desc').value=cfg?.other_deduct4_desc||'';
+  document.getElementById('ms-deduct5').value=cfg?.other_deduct5||'';
+  document.getElementById('ms-deduct5-desc').value=cfg?.other_deduct5_desc||'';
   document.getElementById('ms-note').value=cfg?.note||'';
   toggleCommValue();toggleLicensePay();toggleOtherDesc();
   openModal('modal-salary');
@@ -1296,6 +1315,10 @@ async function saveSalaryConfig(){
     other_deduct2_desc:document.getElementById('ms-deduct2-desc').value.trim(),
     other_deduct3:parseFloat(document.getElementById('ms-deduct3').value)||0,
     other_deduct3_desc:document.getElementById('ms-deduct3-desc').value.trim(),
+    other_deduct4:parseFloat(document.getElementById('ms-deduct4').value)||0,
+    other_deduct4_desc:document.getElementById('ms-deduct4-desc').value.trim(),
+    other_deduct5:parseFloat(document.getElementById('ms-deduct5').value)||0,
+    other_deduct5_desc:document.getElementById('ms-deduct5-desc').value.trim(),
     note:document.getElementById('ms-note').value.trim(),
     effective_date:dateStr(new Date()),
     updated_at:new Date().toISOString()
