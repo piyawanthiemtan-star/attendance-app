@@ -515,8 +515,13 @@ function switchTab(name){
 // เดือนที่มีรอบสิ้นเดือน (final) สถานะ confirmed/paid แล้ว → ใช้ตัวเลขที่บันทึกในรอบนั้นทุกช่อง (ตรงกับที่โอนจริง)
 function fromSaved(it,cfg){
   const n=v=>Number(v||0);
-  const ded=n(it.other_deduct), dl0=deductList(cfg);
-  const dl=Math.abs(deductSum(cfg)-ded)<0.01?dl0:(ded?[['รายการหัก (ตามรอบที่ยืนยัน)',ded]]:[]);
+  const ded=n(it.other_deduct), dl0=deductList(cfg).filter(([,v])=>Number(v));
+  const saved=Array.isArray(it.deduct_items)?it.deduct_items:null;
+  let dl;
+  if(saved&&Math.abs(saved.reduce((s,x)=>s+n(x[1]),0)-ded)<0.01) dl=saved.map(x=>[x[0],n(x[1])]);
+  else if(Math.abs(deductSum(cfg)-ded)<0.01) dl=dl0;
+  else { const diff=Math.round((ded-deductSum(cfg))*100)/100;   // ตั้งค่าถูกแก้หลังคำนวณ → โชว์ตั้งค่าปัจจุบัน + ส่วนต่าง ให้รวมได้เท่าที่หักจริง
+    dl=diff>0?dl0.concat([['รายการหักอื่นในรอบนี้',diff]]):(ded?[['รายการหัก (ตามรอบที่ยืนยัน)',ded]]:[]); }
   return {proratedBase:n(it.base_salary),posPay:n(it.position_pay),licensePay:n(it.license_pay),comm:n(it.commission),
     otherPay:n(it.other_income),bonus:n(it.bonus_attendance),otMins:n(it.ot_minutes),otPay:n(it.ot_pay),
     inc:n(it.manual_income_adjustment),dec:n(it.manual_deduction_adjustment),reason:it.adjustment_reason||'',
@@ -1215,10 +1220,13 @@ async function calcAndSaveItems(run,employees=null){
       social_security:0,advance_deduct:advancePaid,other_deduct:manualDeduct,
       gross_pay:gross,total_deduct:totalDeduct,
       net_pay:net,work_days:workDays,total_days_in_month:scheduledDays,
-      late_count:lateCount,absent_count:absentCount,ot_minutes:otMins
+      late_count:lateCount,absent_count:absentCount,ot_minutes:otMins,
+      // รายการหักแยกบรรทัด ณ ตอนคำนวณ — สลิปย้อนหลังแสดงได้ถูกแม้ตั้งค่าถูกแก้ทีหลัง [Owner 30 พ.ย. 2569]
+      deduct_items:run.run_type==='final'?deductList(cfg).filter(([,v])=>Number(v)).map(([n,v])=>[n,Number(v)]):[]
     };
   });
-  const{error}=await db.from('payroll_items').insert(items);
+  let{error}=await db.from('payroll_items').insert(items);
+  if(error&&/deduct_items/.test(error.message||'')){ items.forEach(it=>{ delete it.deduct_items; }); ({error}=await db.from('payroll_items').insert(items)); }
   if(error)throw error;
   return items.length;
 }
