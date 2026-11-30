@@ -510,6 +510,23 @@ function switchTab(name){
   });
 }
 
+// ──────────── ยอดที่ "ยืนยันรอบแล้ว" ชนะการคำนวณสด ────────────
+// [Owner 30 พ.ย. 2569: สลิป/ภาพรวมไม่ตรงกับรอบที่ยืนยัน — ภาพรวมคิดสดจากเวลาปัจจุบันและไม่รวมยอด 'แก้ยอด']
+// เดือนที่มีรอบสิ้นเดือน (final) สถานะ confirmed/paid แล้ว → ใช้ตัวเลขที่บันทึกในรอบนั้นทุกช่อง (ตรงกับที่โอนจริง)
+function fromSaved(it,cfg){
+  const n=v=>Number(v||0);
+  const ded=n(it.other_deduct), dl0=deductList(cfg);
+  const dl=Math.abs(deductSum(cfg)-ded)<0.01?dl0:(ded?[['รายการหัก (ตามรอบที่ยืนยัน)',ded]]:[]);
+  return {proratedBase:n(it.base_salary),posPay:n(it.position_pay),licensePay:n(it.license_pay),comm:n(it.commission),
+    otherPay:n(it.other_income),bonus:n(it.bonus_attendance),otMins:n(it.ot_minutes),otPay:n(it.ot_pay),
+    inc:n(it.manual_income_adjustment),dec:n(it.manual_deduction_adjustment),reason:it.adjustment_reason||'',
+    advancePaid:n(it.advance_deduct),dl:dl,totalDeduct:n(it.total_deduct),gross:n(it.gross_pay),net:n(it.net_pay)};
+}
+function finalSavedQuery(ym){
+  return db.from('payroll_items').select('*,payroll_runs!inner(year_month,run_type,status)')
+    .eq('payroll_runs.year_month',ym).eq('payroll_runs.run_type','final').in('payroll_runs.status',['confirmed','paid']);
+}
+
 // ──────────── SUMMARY ────────────
 async function loadSummary(){
   const ym=document.getElementById('sum-month').value;if(!ym)return;
@@ -521,15 +538,17 @@ async function loadSummary(){
   // รอบ OT = 21 เดือนก่อน - 20 เดือนนี้ (ตรงกับ createRun) — OT คิดตามรอบนี้ ไม่ใช่เดือนปฏิทิน
   const prevM=parseInt(m)-1||12; const prevY=prevM===12?parseInt(y)-1:y;
   const otStart=`${prevY}-${String(prevM).padStart(2,'0')}-21`; const otEnd=`${y}-${m}-20`;
-  const[{data:atts},{data:leaves},{data:payItems},{data:otAtts},{data:advItems}]=await Promise.all([
+  const[{data:atts},{data:leaves},{data:payItems},{data:otAtts},{data:advItems},{data:finals}]=await Promise.all([
     db.from('attendance').select('*').gte('work_date',start).lte('work_date',end),
     db.from('leave_requests').select('*').eq('status','approved').gte('start_date',start).lte('end_date',end),
     db.from('payroll_items').select('*,payroll_runs!inner(year_month)').eq('payroll_runs.year_month',ym),
     db.from('attendance').select('employee_id,ot_minutes').gte('work_date',otStart).lte('work_date',otEnd),
     db.from('payroll_items').select('employee_id,advance_principal_paid,payroll_runs!inner(year_month,run_type,status)')
       .eq('payroll_runs.year_month',ym).eq('payroll_runs.run_type','advance')
-      .in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid')
+      .in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid'),
+    finalSavedQuery(ym)
   ]);
+  const SAVED={}; (finals||[]).forEach(it=>{ SAVED[it.employee_id]=it; });
 
   // วันทำงานในเดือน (จ-ศ)
   const wdCount=countWorkDays(new Date(start),new Date(end));
@@ -562,18 +581,25 @@ async function loadSummary(){
     const otMins=(otAtts||[]).filter(a=>a.employee_id===emp.id).reduce((s,a)=>s+(a.ot_minutes||0),0);
     const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
     const advancePaid=(advItems||[]).filter(it=>it.employee_id===emp.id).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
-    const otherItems=[['ค่าตำแหน่ง',posPay],['สวัสดิการใบขับขี่',licensePay],['ค่าคอมมิชชั่น',comm],[cfg?.other_desc||'เงินเพิ่มอื่น',otherPay]];
-    const deductItems=deductList(cfg).concat([['เงินเบิกล่วงหน้า',advancePaid]]);
-    const otherSum=posPay+licensePay+comm+otherPay;
-    const totalDeduct=deductSum(cfg)+advancePaid;
-    const gross=proratedBase+otherSum+otPay;
-    const net=gross-totalDeduct;
-    if(isOwner){totalBase+=proratedBase;totalOther+=otherSum;totalGross+=gross;totalNet+=net;totalDed+=totalDeduct;totalOT+=otPay;}
+    let otherItems=[['ค่าตำแหน่ง',posPay],['สวัสดิการใบขับขี่',licensePay],['ค่าคอมมิชชั่น',comm],[cfg?.other_desc||'เงินเพิ่มอื่น',otherPay]];
+    let deductItems=deductList(cfg).concat([['เงินเบิกล่วงหน้า',advancePaid]]);
+    let otherSum=posPay+licensePay+comm+otherPay;
+    let totalDeduct=deductSum(cfg)+advancePaid;
+    let gross=proratedBase+otherSum+otPay;
+    let net=gross-totalDeduct, shownBase=proratedBase, shownOT=otPay;
+    const sv=SAVED[emp.id]?fromSaved(SAVED[emp.id],cfg):null;
+    if(sv){   // รอบยืนยันแล้ว → ตัวเลขตามที่บันทึก/โอนจริง
+      otherItems=[['ค่าตำแหน่ง',sv.posPay],['สวัสดิการใบขับขี่',sv.licensePay],['ค่าคอมมิชชั่น',sv.comm],[cfg?.other_desc||'เงินเพิ่มอื่น',sv.otherPay],['เบี้ยขยัน',sv.bonus],['ปรับเพิ่มรอบนี้',sv.inc]];
+      deductItems=sv.dl.concat([['เงินเบิกล่วงหน้า',sv.advancePaid],['ปรับลดรอบนี้',sv.dec]]);
+      otherSum=sv.posPay+sv.licensePay+sv.comm+sv.otherPay+sv.bonus+sv.inc;
+      totalDeduct=sv.totalDeduct; gross=sv.gross; net=sv.net; shownBase=sv.proratedBase; shownOT=sv.otPay;
+    }
+    if(isOwner){totalBase+=shownBase;totalOther+=otherSum;totalGross+=gross;totalNet+=net;totalDed+=totalDeduct;totalOT+=shownOT;}
     const canClick=isOwner||emp.id===currentUser?.id;
     return`<tr style="border-top:0.5px solid var(--border);vertical-align:top;text-align:right${canClick?';cursor:pointer':''}" ${canClick?`onclick="showPayslip('${emp.id}','${ym}')"`:''}>
-      <td style="text-align:left;padding:9px 8px">${emp.name}${partMonth?`<div style="font-size:10px;color:var(--orange)">แบ่งจ่าย ${employedDays}/${daysInMonth} วัน</div>`:''}</td>
-      <td style="padding:9px 8px">${fmt(proratedBase)}</td>
-      <td style="padding:9px 8px">${otPay?fmt(otPay):'<span style="color:var(--text3)">–</span>'}</td>
+      <td style="text-align:left;padding:9px 8px">${emp.name}${partMonth?`<div style="font-size:10px;color:var(--orange)">แบ่งจ่าย ${employedDays}/${daysInMonth} วัน</div>`:''}${sv?'<div style="font-size:10px;color:var(--teal2)">✔ ตามรอบที่ยืนยัน</div>':''}</td>
+      <td style="padding:9px 8px">${fmt(shownBase)}</td>
+      <td style="padding:9px 8px">${shownOT?fmt(shownOT):'<span style="color:var(--text3)">–</span>'}</td>
       <td style="padding:9px 8px;text-align:left">${subList(otherItems)}</td>
       <td style="padding:9px 8px;font-weight:600">${fmt(gross)}</td>
       <td style="padding:9px 8px;text-align:left">${subList(deductItems,true)}</td>
@@ -665,13 +691,14 @@ async function showPayslip(empId,ym){
   // รอบ OT = 21 เดือนก่อน - 20 เดือนนี้ (ตรงกับ createRun) — OT ต้องคิดตามรอบนี้ ไม่ใช่เดือนปฏิทิน
   const prevM=parseInt(m)-1||12; const prevY=prevM===12?parseInt(y)-1:y;
   const otStart=`${prevY}-${String(prevM).padStart(2,'0')}-21`; const otEnd=`${y}-${m}-20`;
-  const[{data:atts},{data:leaves},{data:otAtts},{data:advItems}]=await Promise.all([
+  const[{data:atts},{data:leaves},{data:otAtts},{data:advItems},{data:finals}]=await Promise.all([
     db.from('attendance').select('*').eq('employee_id',empId).gte('work_date',start).lte('work_date',end),
     db.from('leave_requests').select('*').eq('employee_id',empId).eq('status','approved').gte('start_date',start).lte('end_date',end),
     db.from('attendance').select('ot_minutes').eq('employee_id',empId).gte('work_date',otStart).lte('work_date',otEnd),
     db.from('payroll_items').select('advance_principal_paid,payroll_runs!inner(year_month,run_type,status)')
       .eq('employee_id',empId).eq('payroll_runs.year_month',ym).eq('payroll_runs.run_type','advance')
-      .in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid')
+      .in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid'),
+    finalSavedQuery(ym).eq('employee_id',empId)
   ]);
 
   const base=cfg?.base_salary||0;
@@ -684,19 +711,21 @@ async function showPayslip(empId,ym){
   const employedDays=Math.max(0,Math.round((new Date(employedUntil+'T00:00:00')-new Date(employedFrom+'T00:00:00'))/86400000)+1);
   const employmentRatio=Math.min(1,employedDays/daysInMonth);
   const prorate=v=>Math.round((Number(v||0)*employmentRatio)*100)/100;
-  const proratedBase=Math.max(0,Math.round((base*employmentRatio-base/30*unpaidDays)*100)/100);
-  const posPay=prorate(cfg?.position_pay);
-  const licensePay=cfg?.driving_license?prorate(cfg?.license_pay):0;
-  const comm=cfg?.commission_type==='fixed'?prorate(cfg?.commission_value):0;
-  const otherPay=prorate(cfg?.other_pay);
+  let proratedBase=Math.max(0,Math.round((base*employmentRatio-base/30*unpaidDays)*100)/100);
+  let posPay=prorate(cfg?.position_pay);
+  let licensePay=cfg?.driving_license?prorate(cfg?.license_pay):0;
+  let comm=cfg?.commission_type==='fixed'?prorate(cfg?.commission_value):0;
+  let otherPay=prorate(cfg?.other_pay);
   const otherDesc=cfg?.other_desc||'เงินเพิ่มอื่นๆ';
-  const dl=deductList(cfg);
-  const advancePaid=(advItems||[]).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
-  const totalDeduct=deductSum(cfg)+advancePaid;
-  const otMins=(otAtts||[]).reduce((s,a)=>s+(a.ot_minutes||0),0);
-  const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
-  const gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
-  const net=gross-totalDeduct;
+  let dl=deductList(cfg);
+  let advancePaid=(advItems||[]).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
+  let totalDeduct=deductSum(cfg)+advancePaid;
+  let otMins=(otAtts||[]).reduce((s,a)=>s+(a.ot_minutes||0),0);
+  let otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
+  let gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
+  let net=gross-totalDeduct;
+  const sv=finals&&finals[0]?fromSaved(finals[0],cfg):null;   // รอบยืนยันแล้ว → ตามที่บันทึก/โอนจริง
+  if(sv){ ({proratedBase,posPay,licensePay,comm,otherPay,otMins,otPay,advancePaid,dl,totalDeduct,gross,net}=sv); }
   const lateCount=(atts||[]).filter(a=>a.is_late).length;
 
   document.getElementById('ps-emp-name').textContent='💵 '+emp.name;
@@ -710,10 +739,13 @@ async function showPayslip(empId,ym){
       ${comm?`<tr><td>ค่าคอมมิชชั่น</td><td>฿${fmt(comm)}</td></tr>`:''}
       ${otherPay?`<tr><td>${otherDesc}</td><td>฿${fmt(otherPay)}</td></tr>`:''}
       ${otPay?`<tr><td>ค่า OT (${(otMins/60).toFixed(1)} ชม.)</td><td>฿${fmt(otPay)}</td></tr>`:''}
+      ${sv&&sv.bonus?`<tr><td>เบี้ยขยัน</td><td>฿${fmt(sv.bonus)}</td></tr>`:''}
+      ${sv&&sv.inc?`<tr><td>ปรับเพิ่มรอบนี้${sv.reason?' ('+escapeHtml(sv.reason)+')':''}</td><td>฿${fmt(sv.inc)}</td></tr>`:''}
       <tr class="total-row"><td>รวมรายรับ</td><td>฿${fmt(gross)}</td></tr>
       <tr class="section"><td colspan="2">รายหัก</td></tr>
       ${dl.filter(([,v])=>v).map(([n,v])=>`<tr><td>${n}</td><td>(฿${fmt(v)})</td></tr>`).join('')}
       ${advancePaid?`<tr><td>หักเงินเบิกล่วงหน้า (รอบ 15)</td><td>(฿${fmt(advancePaid)})</td></tr>`:''}
+      ${sv&&sv.dec?`<tr><td>ปรับลดรอบนี้${sv.reason?' ('+escapeHtml(sv.reason)+')':''}</td><td>(฿${fmt(sv.dec)})</td></tr>`:''}
       <tr class="total-row"><td>รวมรายหัก</td><td>(฿${fmt(totalDeduct)})</td></tr>
       <tr class="net-row"><td>💵 รับสุทธิ</td><td>฿${fmt(net)}</td></tr>
     </table>
@@ -730,12 +762,14 @@ async function printAllPayslips(){
   const start=`${y}-${m}-01`;const end=`${y}-${m}-${String(new Date(y,m,0).getDate()).padStart(2,'0')}`;
   const prevM=parseInt(m)-1||12;const prevY=prevM===12?parseInt(y)-1:y;
   const otStart=`${prevY}-${String(prevM).padStart(2,'0')}-21`;const otEnd=`${y}-${m}-20`;
-  const[{data:atts},{data:leaves},{data:otAtts},{data:advItems}]=await Promise.all([
+  const[{data:atts},{data:leaves},{data:otAtts},{data:advItems},{data:finals}]=await Promise.all([
     db.from('attendance').select('employee_id,check_in,is_late').gte('work_date',start).lte('work_date',end),
     db.from('leave_requests').select('employee_id,leave_type,days').eq('status','approved').lte('start_date',end).gte('end_date',start),
     db.from('attendance').select('employee_id,ot_minutes').gte('work_date',otStart).lte('work_date',otEnd),
-    db.from('payroll_items').select('employee_id,advance_principal_paid,payroll_runs!inner(year_month,run_type,status)').eq('payroll_runs.year_month',ym).eq('payroll_runs.run_type','advance').in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid')
+    db.from('payroll_items').select('employee_id,advance_principal_paid,payroll_runs!inner(year_month,run_type,status)').eq('payroll_runs.year_month',ym).eq('payroll_runs.run_type','advance').in('payroll_runs.status',['confirmed','paid']).eq('payment_status','paid'),
+    finalSavedQuery(ym)
   ]);
+  const SAVED={}; (finals||[]).forEach(it=>{ SAVED[it.employee_id]=it; });
   const leadNum=n=>{const mm=String(n||'').match(/^\s*(\d+)/);return mm?parseInt(mm[1],10):999999;};
   const emps=allEmps.filter(e=>inPayroll(e)).slice().sort((a,b)=>leadNum(a.name)-leadNum(b.name));
   const f=n=>Number(n||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -752,15 +786,17 @@ async function printAllPayslips(){
     const employedDays=Math.max(0,Math.round((new Date(employedUntil+'T00:00:00')-new Date(employedFrom+'T00:00:00'))/86400000)+1);
     const ratio=Math.min(1,employedDays/daysInMonth);
     const prorate=v=>Math.round((Number(v||0)*ratio)*100)/100;
-    const proratedBase=Math.max(0,Math.round((base*ratio-base/30*unpaidDays)*100)/100);
-    const posPay=prorate(cfg?.position_pay),licensePay=cfg?.driving_license?prorate(cfg?.license_pay):0,comm=cfg?.commission_type==='fixed'?prorate(cfg?.commission_value):0,otherPay=prorate(cfg?.other_pay);
-    const otMins=(otAtts||[]).filter(a=>a.employee_id===emp.id).reduce((s,a)=>s+(a.ot_minutes||0),0);
-    const otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
-    const advancePaid=(advItems||[]).filter(it=>it.employee_id===emp.id).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
-    const dl=deductList(cfg);
-    const totalDeduct=deductSum(cfg)+advancePaid;
-    const gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
-    const net=gross-totalDeduct;
+    let proratedBase=Math.max(0,Math.round((base*ratio-base/30*unpaidDays)*100)/100);
+    let posPay=prorate(cfg?.position_pay),licensePay=cfg?.driving_license?prorate(cfg?.license_pay):0,comm=cfg?.commission_type==='fixed'?prorate(cfg?.commission_value):0,otherPay=prorate(cfg?.other_pay);
+    let otMins=(otAtts||[]).filter(a=>a.employee_id===emp.id).reduce((s,a)=>s+(a.ot_minutes||0),0);
+    let otPay=Math.round(otMins/60*base/30/8*1.5*100)/100;
+    let advancePaid=(advItems||[]).filter(it=>it.employee_id===emp.id).reduce((s,it)=>s+Number(it.advance_principal_paid||0),0);
+    let dl=deductList(cfg);
+    let totalDeduct=deductSum(cfg)+advancePaid;
+    let gross=proratedBase+posPay+licensePay+comm+otherPay+otPay;
+    let net=gross-totalDeduct;
+    const sv=SAVED[emp.id]?fromSaved(SAVED[emp.id],cfg):null;   // รอบยืนยันแล้ว → ตามที่บันทึก/โอนจริง
+    if(sv){ ({proratedBase,posPay,licensePay,comm,otherPay,otMins,otPay,advancePaid,dl,totalDeduct,gross,net}=sv); }
     return `<div class="sheet">
       <div class="brand">LOEI SMART GROUP</div>
       <div class="title">สลิปเงินเดือน · ${escapeHtmlPs(emp.name)} · ${thaiM(ym)}</div>
@@ -770,9 +806,10 @@ async function printAllPayslips(){
         ${row('เงินเดือน'+(unpaidDays?` (หักลา ${unpaidDays} วัน)`:''),proratedBase)}
         ${row('ค่าตำแหน่ง',posPay)}${row('สวัสดิการใบขับขี่',licensePay)}${row('ค่าคอมมิชชั่น',comm)}${row(cfg?.other_desc||'เงินเพิ่มอื่น',otherPay)}
         ${row(`ค่า OT (${(otMins/60).toFixed(1)} ชม.)`,otPay)}
+        ${sv?row('เบี้ยขยัน',sv.bonus)+row('ปรับเพิ่มรอบนี้'+(sv.reason?' ('+sv.reason+')':''),sv.inc):''}
         <tr class="tot"><td>รวมรายรับ</td><td style="text-align:right">฿${f(gross)}</td></tr>
         <tr class="sec"><td colspan="2">รายหัก</td></tr>
-        ${dl.map(([n,v])=>row(n,v,true)).join('')}${row('หักเงินเบิกล่วงหน้า (รอบ 15)',advancePaid,true)}
+        ${dl.map(([n,v])=>row(n,v,true)).join('')}${row('หักเงินเบิกล่วงหน้า (รอบ 15)',advancePaid,true)}${sv?row('ปรับลดรอบนี้'+(sv.reason?' ('+sv.reason+')':''),sv.dec,true):''}
         ${totalDeduct?`<tr class="tot"><td>รวมรายหัก</td><td style="text-align:right;color:#c00">(฿${f(totalDeduct)})</td></tr>`:''}
         <tr class="net"><td>รับสุทธิ</td><td style="text-align:right">฿${f(net)}</td></tr>
       </table>
